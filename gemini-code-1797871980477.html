@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vice Bogotá Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --ocean: #2e84a6;
+      --hud-bg: rgba(16, 29, 38, 0.94);
+      --hud-border: #55c4e6;
+      --accent: #7ce8a6;
+      --warn: #ffbe5c;
+      --danger: #ff6b6b;
+      --text: #eef7fa;
+      --muted: #9eb8c4;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    html, body, #map { width: 100%; height: 100%; overflow: hidden; background: var(--ocean); }
+
+    /* Filtro estilo radar GTA (verdes de relieve, zonas urbanas lavanda/gris, agua turquesa) */
+    .gta-tiles {
+      filter: hue-rotate(15deg) saturate(1.15) brightness(0.96) contrast(1.06);
+    }
+
+    /* Botones flotantes discretos */
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      pointer-events: none;
+    }
+    .filters {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      pointer-events: auto;
+      flex: 1;
+    }
+    .filters::-webkit-scrollbar { display: none; }
+
+    .chip {
+      background: var(--hud-bg);
+      color: var(--text);
+      border: 1px solid rgba(85, 196, 230, 0.45);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .chip.active {
+      background: var(--hud-border);
+      color: #0b1a24;
+      border-color: var(--hud-border);
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--hud-border);
+      background: var(--hud-bg);
+      color: var(--text);
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    }
+    .icon-btn.edit-on {
+      background: var(--warn);
+      color: #1b1408;
+      border-color: var(--warn);
+    }
+
+    .bottom-right {
+      position: fixed;
+      right: 14px;
+      bottom: 24px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Banner sutil solo cuando Modo Edición está activo */
+    #edit-banner {
+      display: none;
+      position: fixed;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: var(--warn);
+      color: #1b1408;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    #edit-banner.show { display: block; }
+
+    /* Pines personalizados estilo GTA */
+    .gta-pin {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+    }
+    .pin-ropa { background: #e85d88; }
+    .pin-tatuaje { background: #9b6dff; }
+    .pin-mascota { background: #4ccf8c; }
+    .pin-cc { background: #38a8d8; }
+    .pin-comida { background: #f29d38; }
+
+    /* Paneles modales / HUD */
+    .sheet {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      max-height: 75vh;
+      overflow-y: auto;
+      z-index: 1200;
+      background: var(--hud-bg);
+      color: var(--text);
+      border: 1.5px solid var(--hud-border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+      backdrop-filter: blur(10px);
+    }
+    .sheet.open { display: block; }
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .sheet-header h3 { font-size: 17px; }
+    .close-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 22px;
+      cursor: pointer;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(85, 196, 230, 0.2);
+      color: var(--hud-border);
+      margin-bottom: 6px;
+    }
+    .meta { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .btn {
+      flex: 1;
+      min-width: 110px;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+    }
+    .btn-go { background: var(--accent); color: #0a2015; }
+    .btn-sec { background: rgba(255,255,255,0.12); color: var(--text); }
+    .btn-del { background: rgba(255,107,107,0.2); color: var(--danger); }
+
+    .sub-list { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
+    .sub-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.06);
+      font-size: 13px;
+    }
+    .sub-item small { color: var(--accent); font-weight: 600; display: block; }
+
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(85,196,230,0.4);
+      background: rgba(0,0,0,0.35);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .setting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-size: 14px;
+    }
+    .setting-row input[type="checkbox"] { width: 20px; height: 20px; }
+
+    /* Canvas de neblina encima del mapa */
+    #fog-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 450;
+      pointer-events: none;
+    }
+    .leaflet-control-attribution { display: none; }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+  <canvas id="fog-canvas"></canvas>
+
+  <!-- Barra superior de filtros + Configuración oculta -->
+  <div class="top-bar">
+    <div class="filters">
+      <button class="chip active" data-cat="todos">Todos</button>
+      <button class="chip" data-cat="cc">🏢 Centros C.</button>
+      <button class="chip" data-cat="ropa">👕 Ropa</button>
+      <button class="chip" data-cat="tatuaje">🖋️ Tatuajes</button>
+      <button class="chip" data-cat="mascota">🐾 Mascotas</button>
+      <button class="chip" data-cat="comida">🍔 Comida</button>
+    </div>
+    <button id="btn-settings" class="icon-btn" title="Configuración">⚙️</button>
+  </div>
+
+  <div id="edit-banner">Modo Edición activo: toca el mapa para agregar un pin</div>
+
+  <div class="bottom-right">
+    <button id="btn-gps" class="icon-btn" title="Mi ubicación">📍</button>
+  </div>
+
+  <!-- Ficha de detalle del lugar -->
+  <div id="detail-sheet" class="sheet">
+    <div class="sheet-header">
+      <div>
+        <span id="det-cat" class="badge"></span>
+        <h3 id="det-name"></h3>
+      </div>
+      <button class="close-btn" onclick="closeSheets()">×</button>
+    </div>
+    <div id="det-price" class="meta"></div>
+    <div id="det-notes" class="meta"></div>
+
+    <div id="det-subs-wrap" class="sub-list" style="display:none;">
+      <strong style="font-size:13px;">Locales guardados aquí:</strong>
+      <div id="det-subs" style="margin-top:6px;"></div>
+      <div id="add-sub-form" style="display:none; margin-top:8px;">
+        <input id="sub-name" placeholder="Ej: KFC, McDonald's, Presto, El Corral" />
+        <input id="sub-price" placeholder="Precio aprox. (ej: $22.000 - $35.000)" style="margin-top:6px;" />
+        <button class="btn btn-sec" style="width:100%; margin-top:6px;" onclick="addSubPlace()">+ Guardar local adentro</button>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <a id="det-go" class="btn btn-go" target="_blank" rel="noopener">IR (Google Maps)</a>
+      <button id="det-del" class="btn btn-del" onclick="deleteCurrentPlace()">Eliminar</button>
+    </div>
+  </div>
+
+  <!-- Modal para agregar un nuevo pin -->
+  <div id="add-sheet" class="sheet">
+    <div class="sheet-header">
+      <h3>Nuevo lugar</h3>
+      <button class="close-btn" onclick="closeSheets()">×</button>
+    </div>
+    <label>Nombre</label>
+    <input id="new-name" placeholder="Ej: Centro Comercial Titan / Tienda X" />
+    <label>Categoría</label>
+    <select id="new-cat">
+      <option value="cc">🏢 Centro Comercial (permite locales adentro)</option>
+      <option value="ropa">👕 Tienda de Ropa</option>
+      <option value="tatuaje">🖋️ Tatuajes</option>
+      <option value="mascota">🐾 Tienda de Mascotas</option>
+      <option value="comida">🍔 Comida / Restaurante</option>
+    </select>
+    <label>Rango de precios</label>
+    <input id="new-price" placeholder="Ej: $40.000 - $120.000" />
+    <label>Notas</label>
+    <textarea id="new-notes" rows="2" placeholder="Ej: Buena ropa urbana, parqueadero gratis..."></textarea>
+    <div class="btn-row">
+      <button class="btn btn-go" onclick="saveNewPlace()">Guardar pin</button>
+      <button class="btn btn-sec" onclick="closeSheets()">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Menú oculto de Configuración -->
+  <div id="settings-sheet" class="sheet">
+    <div class="sheet-header">
+      <h3>⚙️ Configuración</h3>
+      <button class="close-btn" onclick="closeSheets()">×</button>
+    </div>
+
+    <div class="setting-row">
+      <span>Modo Edición (agregar pines y locales)</span>
+      <input type="checkbox" id="toggle-edit" />
+    </div>
+    <div class="setting-row">
+      <span>Neblina de exploración (Fog of War)</span>
+      <input type="checkbox" id="toggle-fog" checked />
+    </div>
+
+    <div class="btn-row" style="margin-top:14px;">
+      <button class="btn btn-sec" onclick="exportData()">📤 Exportar JSON</button>
+      <button class="btn btn-sec" onclick="document.getElementById('import-file').click()">📥 Importar JSON</button>
+      <input id="import-file" type="file" accept=".json" style="display:none" onchange="importData(event)" />
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-del" onclick="resetFog()">Reiniciar neblina</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const STORAGE_PLACES = 'vice_bogota_places_v1';
+    const STORAGE_FOG = 'vice_bogota_fog_v1';
+    const STORAGE_FOG_ON = 'vice_bogota_fog_on_v1';
+
+    const CAT_META = {
+      cc: { label: 'Centro Comercial', icon: '🏢', cls: 'pin-cc' },
+      ropa: { label: 'Ropa', icon: '👕', cls: 'pin-ropa' },
+      tatuaje: { label: 'Tatuajes', icon: '🖋️', cls: 'pin-tatuaje' },
+      mascota: { label: 'Mascotas', icon: '🐾', cls: 'pin-mascota' },
+      comida: { label: 'Comida', icon: '🍔', cls: 'pin-comida' }
+    };
+
+    // Ejemplos iniciales en Bogotá para que pruebes apenas abras el archivo
+    const DEFAULT_PLACES = [
+      {
+        id: 'cc1',
+        name: 'C.C. Andino',
+        cat: 'cc',
+        lat: 4.6669,
+        lng: -74.0528,
+        price: 'Variado',
+        notes: 'Zona Rosa - Toca para ver locales adentro',
+        subs: [
+          { name: 'El Corral', price: '$25.000 - $42.000' },
+          { name: 'McDonald\'s', price: '$18.000 - $32.000' }
+        ]
+      },
+      {
+        id: 'cc2',
+        name: 'C.C. Unicentro',
+        cat: 'cc',
+        lat: 4.7021,
+        lng: -74.0414,
+        price: 'Variado',
+        notes: 'Plazoleta de comidas y ropa',
+        subs: [
+          { name: 'KFC', price: '$20.000 - $38.000' },
+          { name: 'Presto', price: '$22.000 - $35.000' }
+        ]
+      }
+    ];
+
+    let places = JSON.parse(localStorage.getItem(STORAGE_PLACES) || 'null') || DEFAULT_PLACES;
+    let revealed = JSON.parse(localStorage.getItem(STORAGE_FOG) || '[]'); // [{lat, lng, r}]
+    let fogEnabled = JSON.parse(localStorage.getItem(STORAGE_FOG_ON) ?? 'true');
+    let editMode = false;
+    let activeFilter = 'todos';
+    let pendingLatLng = null;
+    let selectedPlaceId = null;
+    let userMarker = null;
+
+    // Inicializar mapa centrado en Bogotá
+    const map = L.map('map', { zoomControl: false }).setView([4.665, -74.065], 12);
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      className: 'gta-tiles'
+    }).addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+
+    function savePlaces() {
+      localStorage.setItem(STORAGE_PLACES, JSON.stringify(places));
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      places.forEach(p => {
+        if (activeFilter !== 'todos' && p.cat !== activeFilter) return;
+        const meta = CAT_META[p.cat] || CAT_META.comida;
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="gta-pin ${meta.cls}">${meta.icon}</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+        const m = L.marker([p.lat, p.lng], { icon }).addTo(markersLayer);
+        m.on('click', () => openDetail(p.id));
+      });
+    }
+
+    function closeSheets() {
+      document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open'));
+    }
+
+    function openDetail(id) {
+      const p = places.find(x => x.id === id);
+      if (!p) return;
+      selectedPlaceId = id;
+      closeSheets();
+      const meta = CAT_META[p.cat] || CAT_META.comida;
+      document.getElementById('det-cat').textContent = `${meta.icon} ${meta.label}`;
+      document.getElementById('det-name').textContent = p.name;
+      document.getElementById('det-price').textContent = p.price ? `💰 Precio: ${p.price}` : '';
+      document.getElementById('det-notes').textContent = p.notes || '';
+      document.getElementById('det-go').href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
+
+      // Sub-lugares si es Centro Comercial
+      const subsWrap = document.getElementById('det-subs-wrap');
+      const subsDiv = document.getElementById('det-subs');
+      const addSubForm = document.getElementById('add-sub-form');
+      if (p.cat === 'cc') {
+        subsWrap.style.display = 'block';
+        addSubForm.style.display = editMode ? 'block' : 'none';
+        const list = p.subs || [];
+        subsDiv.innerHTML = list.length
+          ? list.map((s, idx) => `
+              <div class="sub-item">
+                <div><strong>${s.name}</strong><small>${s.price || ''}</small></div>
+                ${editMode ? `<button class="close-btn" style="font-size:16px;" onclick="removeSubPlace(${idx})">🗑️</button>` : ''}
+              </div>
+            `).join('')
+          : `<div class="meta">Aún no hay locales guardados. Activa Modo Edición en ⚙️ para agregar.</div>`;
+      } else {
+        subsWrap.style.display = 'none';
+      }
+
+      document.getElementById('det-del').style.display = editMode ? 'block' : 'none';
+      document.getElementById('detail-sheet').classList.add('open');
+    }
+
+    function addSubPlace() {
+      const p = places.find(x => x.id === selectedPlaceId);
+      if (!p) return;
+      const name = document.getElementById('sub-name').value.trim();
+      const price = document.getElementById('sub-price').value.trim();
+      if (!name) return;
+      p.subs = p.subs || [];
+      p.subs.push({ name, price });
+      savePlaces();
+      document.getElementById('sub-name').value = '';
+      document.getElementById('sub-price').value = '';
+      openDetail(p.id);
+    }
+
+    function removeSubPlace(idx) {
+      const p = places.find(x => x.id === selectedPlaceId);
+      if (!p || !p.subs) return;
+      p.subs.splice(idx, 1);
+      savePlaces();
+      openDetail(p.id);
+    }
+
+    function deleteCurrentPlace() {
+      if (!selectedPlaceId) return;
+      places = places.filter(p => p.id !== selectedPlaceId);
+      savePlaces();
+      renderMarkers();
+      closeSheets();
+    }
+
+    // Tocar mapa en Modo Edición para agregar pin
+    map.on('click', (e) => {
+      if (!editMode) { closeSheets(); return; }
+      pendingLatLng = e.latlng;
+      closeSheets();
+      document.getElementById('new-name').value = '';
+      document.getElementById('new-price').value = '';
+      document.getElementById('new-notes').value = '';
+      document.getElementById('add-sheet').classList.add('open');
+    });
+
+    function saveNewPlace() {
+      const name = document.getElementById('new-name').value.trim();
+      if (!name || !pendingLatLng) return;
+      places.push({
+        id: 'p_' + Date.now(),
+        name,
+        cat: document.getElementById('new-cat').value,
+        lat: pendingLatLng.lat,
+        lng: pendingLatLng.lng,
+        price: document.getElementById('new-price').value.trim(),
+        notes: document.getElementById('new-notes').value.trim(),
+        subs: []
+      });
+      savePlaces();
+      renderMarkers();
+      closeSheets();
+    }
+
+    // Filtros
+    document.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.cat;
+        renderMarkers();
+      });
+    });
+
+    // Configuración
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      closeSheets();
+      document.getElementById('settings-sheet').classList.add('open');
+    });
+
+    const toggleEdit = document.getElementById('toggle-edit');
+    toggleEdit.addEventListener('change', () => {
+      editMode = toggleEdit.checked;
+      document.getElementById('btn-settings').classList.toggle('edit-on', editMode);
+      document.getElementById('edit-banner').classList.toggle('show', editMode);
+    });
+
+    const toggleFog = document.getElementById('toggle-fog');
+    toggleFog.checked = fogEnabled;
+    toggleFog.addEventListener('change', () => {
+      fogEnabled = toggleFog.checked;
+      localStorage.setItem(STORAGE_FOG_ON, JSON.stringify(fogEnabled));
+      drawFog();
+    });
+
+    // Neblina de exploración (Fog of War en Canvas)
+    const fogCanvas = document.getElementById('fog-canvas');
+    const ctx = fogCanvas.getContext('2d');
+
+    function resizeFog() {
+      fogCanvas.width = window.innerWidth;
+      fogCanvas.height = window.innerHeight;
+      drawFog();
+    }
+
+    function drawFog() {
+      ctx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+      if (!fogEnabled) return;
+
+      // Capa de neblina azulada semitransparente (tipo mapa sin explorar)
+      ctx.fillStyle = 'rgba(20, 46, 61, 0.82)';
+      ctx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
+
+      // Borrar círculos descubiertos
+      ctx.globalCompositeOperation = 'destination-out';
+      revealed.forEach(pt => {
+        const center = map.latLngToContainerPoint([pt.lat, pt.lng]);
+        const edge = map.latLngToContainerPoint([pt.lat + (pt.r / 111320), pt.lng]);
+        const radiusPx = Math.max(18, Math.abs(center.y - edge.y));
+        const grad = ctx.createRadialGradient(center.x, center.y, radiusPx * 0.4, center.x, center.y, radiusPx);
+        grad.addColorStop(0, 'rgba(0,0,0,1)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    function revealArea(lat, lng, r = 450) {
+      const tooClose = revealed.some(pt => map.distance([lat, lng], [pt.lat, pt.lng]) < r * 0.35);
+      if (!tooClose) {
+        revealed.push({ lat, lng, r });
+        localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+      }
+      drawFog();
+    }
+
+    function resetFog() {
+      if (!confirm('¿Reiniciar toda la neblina descubierta?')) return;
+      revealed = [];
+      localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+      drawFog();
+    }
+
+    // GPS en tiempo real
+    document.getElementById('btn-gps').addEventListener('click', () => {
+      if (!navigator.geolocation) return alert('Tu navegador no soporta GPS.');
+      navigator.geolocation.getCurrentPosition(pos => {
+        const { latitude, longitude } = pos.coords;
+        map.setView([latitude, longitude], 15);
+        updateUserDot(latitude, longitude);
+        revealArea(latitude, longitude, 500);
+      }, () => alert('Activa el permiso de ubicación en tu navegador.'));
+    });
+
+    function updateUserDot(lat, lng) {
+      if (userMarker) userMarker.setLatLng([lat, lng]);
+      else {
+        userMarker = L.circleMarker([lat, lng], {
+          radius: 8, color: '#fff', weight: 2, fillColor: '#55c4e6', fillOpacity: 1
+        }).addTo(map);
+      }
+    }
+
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(pos => {
+        const { latitude, longitude } = pos.coords;
+        updateUserDot(latitude, longitude);
+        revealArea(latitude, longitude, 450);
+      }, () => {}, { enableHighAccuracy: true });
+    }
+
+    // Exportar / Importar respaldo JSON
+    function exportData() {
+      const blob = new Blob([JSON.stringify({ places, revealed }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'respaldo_vice_bogota.json';
+      a.click();
+    }
+
+    function importData(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (Array.isArray(data.places)) places = data.places;
+          if (Array.isArray(data.revealed)) revealed = data.revealed;
+          savePlaces();
+          localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+          renderMarkers();
+          drawFog();
+          alert('Respaldo cargado con éxito.');
+        } catch {
+          alert('El archivo JSON no es válido.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    map.on('move zoom moveend zoomend', drawFog);
+    window.addEventListener('resize', resizeFog);
+
+    renderMarkers();
+    resizeFog();
+  </script>
+</body>
+</html>
