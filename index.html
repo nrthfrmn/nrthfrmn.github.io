@@ -398,7 +398,7 @@
     // Inicializar mapa centrado en Bogotá
     const map = L.map('map', { zoomControl: false }).setView([4.665, -74.065], 12);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       className: 'gta-tiles'
     }).addTo(map);
