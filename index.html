@@ -3,29 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Vice Bogotá Map</title>
+  <title>Vice Bogotá Map v2</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --ocean: #2e84a6;
-      --hud-bg: rgba(16, 29, 38, 0.94);
-      --hud-border: #55c4e6;
-      --accent: #7ce8a6;
-      --warn: #ffbe5c;
-      --danger: #ff6b6b;
-      --text: #eef7fa;
-      --muted: #9eb8c4;
+      --card-bg: rgba(19, 25, 38, 0.94);
+      --card-border: rgba(255, 255, 255, 0.14);
+      --text: #f3f6fa;
+      --muted: #b0bccb;
+      --accent: #e85d88;
+      --route-cyan: #2cf6d6;
+      --fog-color: rgba(14, 24, 46, 0.90);
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    html, body, #map { width: 100%; height: 100%; overflow: hidden; background: var(--ocean); }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, sans-serif; }
+    html, body, #map { width: 100%; height: 100%; overflow: hidden; background: #0e182e; }
 
-    /* Filtro estilo radar GTA (verdes de relieve, zonas urbanas lavanda/gris, agua turquesa) */
-    .gta-tiles {
-      filter: hue-rotate(15deg) saturate(1.15) brightness(0.96) contrast(1.06);
+    /* Estilos Día / Noche sobre OpenStreetMap */
+    .tiles-day {
+      filter: hue-rotate(12deg) saturate(1.12) brightness(0.96) contrast(1.06);
+    }
+    .tiles-night {
+      filter: invert(100%) hue-rotate(190deg) saturate(0.75) brightness(0.84) contrast(1.12);
     }
 
-    /* Botones flotantes discretos */
+    /* Barra superior limpia */
     .top-bar {
       position: fixed;
       top: 12px;
@@ -48,187 +53,244 @@
     .filters::-webkit-scrollbar { display: none; }
 
     .chip {
-      background: var(--hud-bg);
+      background: rgba(16, 22, 34, 0.88);
       color: var(--text);
-      border: 1px solid rgba(85, 196, 230, 0.45);
-      border-radius: 999px;
-      padding: 7px 12px;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 2px;
+      padding: 6px 11px;
+      font-family: 'Oswald', sans-serif;
       font-size: 13px;
-      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
       white-space: nowrap;
       cursor: pointer;
       backdrop-filter: blur(6px);
     }
     .chip.active {
-      background: var(--hud-border);
-      color: #0b1a24;
-      border-color: var(--hud-border);
+      background: #f3f6fa;
+      color: #101622;
+      border-color: #f3f6fa;
     }
 
     .icon-btn {
       pointer-events: auto;
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      border: 1px solid var(--hud-border);
-      background: var(--hud-bg);
+      width: 38px;
+      height: 38px;
+      border-radius: 2px;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(16, 22, 34, 0.90);
       color: var(--text);
-      font-size: 18px;
+      font-size: 17px;
       display: grid;
       place-items: center;
       cursor: pointer;
       flex-shrink: 0;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
     }
     .icon-btn.edit-on {
-      background: var(--warn);
-      color: #1b1408;
-      border-color: var(--warn);
+      background: #f5b942;
+      color: #141006;
+      border-color: #f5b942;
     }
 
     .bottom-right {
       position: fixed;
-      right: 14px;
-      bottom: 24px;
+      right: 12px;
+      bottom: 22px;
       z-index: 1000;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
-    /* Banner sutil solo cuando Modo Edición está activo */
     #edit-banner {
       display: none;
       position: fixed;
-      top: 60px;
+      top: 56px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 1000;
-      background: var(--warn);
-      color: #1b1408;
-      font-weight: 700;
+      background: #f5b942;
+      color: #141006;
+      font-family: 'Oswald', sans-serif;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
       font-size: 12px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      padding: 5px 14px;
+      border-radius: 2px;
     }
     #edit-banner.show { display: block; }
 
-    /* Pines personalizados estilo GTA */
+    /* Pines cuadrados/circulares estilo GTA */
     .gta-pin {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 2px solid #fff;
       display: grid;
       place-items: center;
-      font-size: 16px;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+      font-size: 15px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.55);
     }
-    .pin-ropa { background: #e85d88; }
-    .pin-tatuaje { background: #9b6dff; }
-    .pin-mascota { background: #4ccf8c; }
-    .pin-cc { background: #38a8d8; }
-    .pin-comida { background: #f29d38; }
 
-    /* Paneles modales / HUD */
+    /* Tarjetas HUD estilo GTA VI (rectas, borde superior de color, tipografía condensada) */
     .sheet {
       display: none;
       position: fixed;
       left: 12px;
       right: 12px;
-      bottom: 12px;
-      max-height: 75vh;
+      bottom: 14px;
+      max-height: 76vh;
       overflow-y: auto;
       z-index: 1200;
-      background: var(--hud-bg);
+      background: var(--card-bg);
       color: var(--text);
-      border: 1.5px solid var(--hud-border);
-      border-radius: 16px;
-      padding: 16px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.55);
-      backdrop-filter: blur(10px);
+      border: 1px solid var(--card-border);
+      border-top: 3px solid var(--accent);
+      border-radius: 2px;
+      padding: 14px 16px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.7);
+      backdrop-filter: blur(8px);
     }
     .sheet.open { display: block; }
-    .sheet-header {
+
+    .card-head {
       display: flex;
+      gap: 12px;
+      align-items: flex-start;
       justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
-    .sheet-header h3 { font-size: 17px; }
+    .card-title-wrap {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .card-icon-box {
+      width: 38px;
+      height: 38px;
+      border-radius: 2px;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.22);
+    }
+    .card-title {
+      font-family: 'Oswald', sans-serif;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      line-height: 1.05;
+    }
     .close-btn {
       background: transparent;
       border: none;
       color: var(--muted);
       font-size: 22px;
       cursor: pointer;
+      line-height: 1;
+    }
+    .card-desc {
+      font-size: 13.5px;
+      color: #d6dfe9;
+      line-height: 1.4;
+      margin-bottom: 10px;
     }
 
-    .badge {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
+    /* Filas estilo ESPECIALIDAD / INCLUYE de las capturas */
+    .gta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.14);
+      font-family: 'Oswald', sans-serif;
       text-transform: uppercase;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(85, 196, 230, 0.2);
-      color: var(--hud-border);
-      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+      font-size: 13px;
     }
-    .meta { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .gta-row .k { color: var(--muted); }
+    .gta-row .v { color: var(--text); font-weight: 600; text-align: right; }
 
-    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
     .btn {
       flex: 1;
-      min-width: 110px;
-      border: none;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-weight: 700;
+      min-width: 100px;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 2px;
+      padding: 9px 10px;
+      font-family: 'Oswald', sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
       font-size: 13px;
       cursor: pointer;
       text-align: center;
       text-decoration: none;
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
     }
-    .btn-go { background: var(--accent); color: #0a2015; }
-    .btn-sec { background: rgba(255,255,255,0.12); color: var(--text); }
-    .btn-del { background: rgba(255,107,107,0.2); color: var(--danger); }
+    .btn-route { background: var(--route-cyan); color: #081816; border-color: var(--route-cyan); font-weight: 700; }
+    .btn-del { background: rgba(255, 84, 102, 0.16); color: #ff7c8a; border-color: rgba(255,84,102,0.4); }
 
-    .sub-list { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px; }
+    .sub-list { margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.14); padding-top: 8px; }
     .sub-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 7px 10px;
-      margin-bottom: 6px;
-      border-radius: 8px;
+      padding: 6px 8px;
+      margin-bottom: 5px;
       background: rgba(255,255,255,0.06);
       font-size: 13px;
     }
-    .sub-item small { color: var(--accent); font-weight: 600; display: block; }
+    .sub-item small { color: var(--route-cyan); font-weight: 600; display: block; }
 
-    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    label {
+      display: block;
+      font-family: 'Oswald', sans-serif;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 8px 0 3px;
+    }
     input, select, textarea {
       width: 100%;
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(85,196,230,0.4);
-      background: rgba(0,0,0,0.35);
+      padding: 8px 9px;
+      border-radius: 2px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.4);
       color: var(--text);
-      font-size: 14px;
+      font-size: 13.5px;
     }
     .setting-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 10px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      font-size: 14px;
+      padding: 9px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+      font-size: 13.5px;
     }
-    .setting-row input[type="checkbox"] { width: 20px; height: 20px; }
+    .setting-row input[type="checkbox"] { width: 19px; height: 19px; }
 
-    /* Canvas de neblina encima del mapa */
+    .route-pill {
+      display: none;
+      position: fixed;
+      top: 56px;
+      left: 12px;
+      z-index: 1000;
+      background: rgba(16,22,34,0.92);
+      border: 1px solid var(--route-cyan);
+      color: var(--route-cyan);
+      font-family: 'Oswald', sans-serif;
+      font-size: 13px;
+      padding: 5px 10px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .route-pill.show { display: flex; gap: 8px; align-items: center; }
+
+    /* Neblina azul oscura encima del mapa */
     #fog-canvas {
       position: fixed;
       inset: 0;
@@ -243,98 +305,122 @@
   <div id="map"></div>
   <canvas id="fog-canvas"></canvas>
 
-  <!-- Barra superior de filtros + Configuración oculta -->
   <div class="top-bar">
-    <div class="filters">
-      <button class="chip active" data-cat="todos">Todos</button>
-      <button class="chip" data-cat="cc">🏢 Centros C.</button>
-      <button class="chip" data-cat="ropa">👕 Ropa</button>
-      <button class="chip" data-cat="tatuaje">🖋️ Tatuajes</button>
-      <button class="chip" data-cat="mascota">🐾 Mascotas</button>
-      <button class="chip" data-cat="comida">🍔 Comida</button>
-    </div>
+    <div id="filters" class="filters"></div>
     <button id="btn-settings" class="icon-btn" title="Configuración">⚙️</button>
   </div>
 
-  <div id="edit-banner">Modo Edición activo: toca el mapa para agregar un pin</div>
+  <div id="edit-banner">Modo Edición: toca el mapa para agregar</div>
+  <div id="route-pill" class="route-pill">
+    <span id="route-info">Ruta activa</span>
+    <button class="close-btn" style="font-size:16px;color:#fff;" onclick="clearRoute()">×</button>
+  </div>
 
   <div class="bottom-right">
     <button id="btn-gps" class="icon-btn" title="Mi ubicación">📍</button>
   </div>
 
-  <!-- Ficha de detalle del lugar -->
+  <!-- Ficha estilo GTA VI -->
   <div id="detail-sheet" class="sheet">
-    <div class="sheet-header">
-      <div>
-        <span id="det-cat" class="badge"></span>
-        <h3 id="det-name"></h3>
+    <div class="card-head">
+      <div class="card-title-wrap">
+        <div id="det-icon-box" class="card-icon-box"></div>
+        <div id="det-name" class="card-title"></div>
       </div>
       <button class="close-btn" onclick="closeSheets()">×</button>
     </div>
-    <div id="det-price" class="meta"></div>
-    <div id="det-notes" class="meta"></div>
+    <div id="det-notes" class="card-desc"></div>
+
+    <div class="gta-row">
+      <span class="k">Categoría</span>
+      <span id="det-cat" class="v"></span>
+    </div>
+    <div class="gta-row">
+      <span class="k">Precio</span>
+      <span id="det-price" class="v">—</span>
+    </div>
 
     <div id="det-subs-wrap" class="sub-list" style="display:none;">
-      <strong style="font-size:13px;">Locales guardados aquí:</strong>
-      <div id="det-subs" style="margin-top:6px;"></div>
+      <div class="gta-row" style="border-top:none;padding-top:0;">
+        <span class="k">Incluye / Locales</span>
+        <span id="det-subs-count" class="v">0</span>
+      </div>
+      <div id="det-subs" style="margin-top:4px;"></div>
       <div id="add-sub-form" style="display:none; margin-top:8px;">
         <input id="sub-name" placeholder="Ej: KFC, McDonald's, Presto, El Corral" />
         <input id="sub-price" placeholder="Precio aprox. (ej: $22.000 - $35.000)" style="margin-top:6px;" />
-        <button class="btn btn-sec" style="width:100%; margin-top:6px;" onclick="addSubPlace()">+ Guardar local adentro</button>
+        <button class="btn" style="width:100%; margin-top:6px;" onclick="addSubPlace()">+ Guardar local adentro</button>
       </div>
     </div>
 
     <div class="btn-row">
-      <a id="det-go" class="btn btn-go" target="_blank" rel="noopener">IR (Google Maps)</a>
+      <button id="det-route" class="btn btn-route" onclick="traceRouteToSelected()">Trazar ruta</button>
+      <a id="det-go" class="btn" target="_blank" rel="noopener">Google Maps</a>
       <button id="det-del" class="btn btn-del" onclick="deleteCurrentPlace()">Eliminar</button>
     </div>
   </div>
 
-  <!-- Modal para agregar un nuevo pin -->
-  <div id="add-sheet" class="sheet">
-    <div class="sheet-header">
-      <h3>Nuevo lugar</h3>
+  <!-- Agregar nuevo pin -->
+  <div id="add-sheet" class="sheet" style="--accent:#f5b942;">
+    <div class="card-head">
+      <div class="card-title">Nuevo lugar</div>
       <button class="close-btn" onclick="closeSheets()">×</button>
     </div>
     <label>Nombre</label>
-    <input id="new-name" placeholder="Ej: Centro Comercial Titan / Tienda X" />
+    <input id="new-name" placeholder="Ej: Tienda / Parque / C.C." />
     <label>Categoría</label>
-    <select id="new-cat">
-      <option value="cc">🏢 Centro Comercial (permite locales adentro)</option>
-      <option value="ropa">👕 Tienda de Ropa</option>
-      <option value="tatuaje">🖋️ Tatuajes</option>
-      <option value="mascota">🐾 Tienda de Mascotas</option>
-      <option value="comida">🍔 Comida / Restaurante</option>
-    </select>
-    <label>Rango de precios</label>
+    <select id="new-cat"></select>
+    <label>Precio / Especialidad</label>
     <input id="new-price" placeholder="Ej: $40.000 - $120.000" />
-    <label>Notas</label>
-    <textarea id="new-notes" rows="2" placeholder="Ej: Buena ropa urbana, parqueadero gratis..."></textarea>
+    <label>Descripción</label>
+    <textarea id="new-notes" rows="2" placeholder="Ej: Qué venden o qué hay de bueno..."></textarea>
     <div class="btn-row">
-      <button class="btn btn-go" onclick="saveNewPlace()">Guardar pin</button>
-      <button class="btn btn-sec" onclick="closeSheets()">Cancelar</button>
+      <button class="btn btn-route" onclick="saveNewPlace()">Guardar</button>
+      <button class="btn" onclick="closeSheets()">Cancelar</button>
     </div>
   </div>
 
-  <!-- Menú oculto de Configuración -->
-  <div id="settings-sheet" class="sheet">
-    <div class="sheet-header">
-      <h3>⚙️ Configuración</h3>
+  <!-- Configuración + Crear categorías propias + Día/Noche -->
+  <div id="settings-sheet" class="sheet" style="--accent:#2cf6d6;">
+    <div class="card-head">
+      <div class="card-title">Configuración</div>
       <button class="close-btn" onclick="closeSheets()">×</button>
     </div>
 
     <div class="setting-row">
-      <span>Modo Edición (agregar pines y locales)</span>
+      <span>Modo Edición (agregar pines/locales)</span>
       <input type="checkbox" id="toggle-edit" />
     </div>
     <div class="setting-row">
-      <span>Neblina de exploración (Fog of War)</span>
-      <input type="checkbox" id="toggle-fog" checked />
+      <span>Neblina azul oscura (Fog of War)</span>
+      <input type="checkbox" id="toggle-fog" />
+    </div>
+    <div class="setting-row">
+      <span>Tema del mapa</span>
+      <select id="theme-mode" style="width:140px; padding:5px;">
+        <option value="auto">Auto (hora)</option>
+        <option value="day">Siempre Día</option>
+        <option value="night">Siempre Noche</option>
+      </select>
     </div>
 
-    <div class="btn-row" style="margin-top:14px;">
-      <button class="btn btn-sec" onclick="exportData()">📤 Exportar JSON</button>
-      <button class="btn btn-sec" onclick="document.getElementById('import-file').click()">📥 Importar JSON</button>
+    <div style="margin-top:12px; border-top:1px solid rgba(255,255,255,0.14); padding-top:8px;">
+      <div class="gta-row" style="border-top:none;"><span class="k">Crear categoría personalizada</span></div>
+      <div style="display:flex; gap:6px;">
+        <input id="cat-emoji" placeholder="Emoji (☕)" style="width:82px; text-align:center;" />
+        <input id="cat-name" placeholder="Nombre (ej: Cafés, Gimnasios)" />
+        <input id="cat-color" type="color" value="#e85d88" style="width:48px; padding:2px;" />
+      </div>
+      <div class="setting-row" style="border-bottom:none; padding:6px 0;">
+        <span style="font-size:12.5px; color:var(--muted);">Permite guardar locales adentro (tipo C.C.)</span>
+        <input type="checkbox" id="cat-has-subs" />
+      </div>
+      <button class="btn" style="width:100%;" onclick="addCustomCategory()">+ Agregar categoría</button>
+    </div>
+
+    <div class="btn-row" style="margin-top:12px;">
+      <button class="btn" onclick="exportData()">Exportar JSON</button>
+      <button class="btn" onclick="document.getElementById('import-file').click()">Importar JSON</button>
       <input id="import-file" type="file" accept=".json" style="display:none" onchange="importData(event)" />
     </div>
     <div class="btn-row">
@@ -344,41 +430,34 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const STORAGE_PLACES = 'vice_bogota_places_v1';
-    const STORAGE_FOG = 'vice_bogota_fog_v1';
-    const STORAGE_FOG_ON = 'vice_bogota_fog_on_v1';
+    const K_PLACES = 'vice_v2_places';
+    const K_CATS = 'vice_v2_cats';
+    const K_FOG = 'vice_v2_fog';
+    const K_FOG_ON = 'vice_v2_fog_on';
+    const K_THEME = 'vice_v2_theme';
 
-    const CAT_META = {
-      cc: { label: 'Centro Comercial', icon: '🏢', cls: 'pin-cc' },
-      ropa: { label: 'Ropa', icon: '👕', cls: 'pin-ropa' },
-      tatuaje: { label: 'Tatuajes', icon: '🖋️', cls: 'pin-tatuaje' },
-      mascota: { label: 'Mascotas', icon: '🐾', cls: 'pin-mascota' },
-      comida: { label: 'Comida', icon: '🍔', cls: 'pin-comida' }
-    };
+    const DEFAULT_CATS = [
+      { id: 'cc', label: 'Centros C.', icon: '🏢', color: '#38a8d8', hasSubs: true },
+      { id: 'ropa', label: 'Ropa', icon: '👕', color: '#e85d88', hasSubs: false },
+      { id: 'tatuaje', label: 'Tatuajes', icon: '🖋️', color: '#9b6dff', hasSubs: false },
+      { id: 'mascota', label: 'Mascotas', icon: '🐾', color: '#4ccf8c', hasSubs: false },
+      { id: 'comida', label: 'Comida', icon: '🍔', color: '#f5b942', hasSubs: false }
+    ];
 
-    // Ejemplos iniciales en Bogotá para que pruebes apenas abras el archivo
     const DEFAULT_PLACES = [
       {
-        id: 'cc1',
-        name: 'C.C. Andino',
-        cat: 'cc',
-        lat: 4.6669,
-        lng: -74.0528,
-        price: 'Variado',
-        notes: 'Zona Rosa - Toca para ver locales adentro',
+        id: 'cc1', name: 'C.C. Andino', cat: 'cc',
+        lat: 4.6669, lng: -74.0528, price: 'Variado',
+        notes: 'Zona Rosa. Toca para ver locales guardados adentro.',
         subs: [
           { name: 'El Corral', price: '$25.000 - $42.000' },
           { name: 'McDonald\'s', price: '$18.000 - $32.000' }
         ]
       },
       {
-        id: 'cc2',
-        name: 'C.C. Unicentro',
-        cat: 'cc',
-        lat: 4.7021,
-        lng: -74.0414,
-        price: 'Variado',
-        notes: 'Plazoleta de comidas y ropa',
+        id: 'cc2', name: 'C.C. Unicentro', cat: 'cc',
+        lat: 4.7021, lng: -74.0414, price: 'Variado',
+        notes: 'Plazoleta de comidas, ropa y servicios.',
         subs: [
           { name: 'KFC', price: '$20.000 - $38.000' },
           { name: 'Presto', price: '$22.000 - $35.000' }
@@ -386,43 +465,77 @@
       }
     ];
 
-    let places = JSON.parse(localStorage.getItem(STORAGE_PLACES) || 'null') || DEFAULT_PLACES;
-    let revealed = JSON.parse(localStorage.getItem(STORAGE_FOG) || '[]'); // [{lat, lng, r}]
-    let fogEnabled = JSON.parse(localStorage.getItem(STORAGE_FOG_ON) ?? 'true');
+    let cats = JSON.parse(localStorage.getItem(K_CATS) || 'null') || DEFAULT_CATS;
+    let places = JSON.parse(localStorage.getItem(K_PLACES) || 'null') || DEFAULT_PLACES;
+    let revealed = JSON.parse(localStorage.getItem(K_FOG) || '[]');
+    let fogEnabled = JSON.parse(localStorage.getItem(K_FOG_ON) ?? 'true');
+    let themeMode = localStorage.getItem(K_THEME) || 'auto';
+
     let editMode = false;
     let activeFilter = 'todos';
     let pendingLatLng = null;
     let selectedPlaceId = null;
+    let userLatLng = null;
     let userMarker = null;
+    let routeLayer = null;
 
-    // Inicializar mapa centrado en Bogotá
     const map = L.map('map', { zoomControl: false }).setView([4.665, -74.065], 12);
 
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      className: 'gta-tiles'
+      className: 'tiles-day'
     }).addTo(map);
+
+    function applyTheme() {
+      const hour = new Date().getHours();
+      const isNight = themeMode === 'night' || (themeMode === 'auto' && (hour >= 18 || hour < 6));
+      const el = tileLayer.getContainer();
+      if (el) {
+        el.classList.remove('tiles-day', 'tiles-night');
+        el.classList.add(isNight ? 'tiles-night' : 'tiles-day');
+      } else {
+        tileLayer.options.className = isNight ? 'tiles-night' : 'tiles-day';
+      }
+    }
+    applyTheme();
+    tileLayer.on('load', applyTheme);
 
     const markersLayer = L.layerGroup().addTo(map);
 
-    function savePlaces() {
-      localStorage.setItem(STORAGE_PLACES, JSON.stringify(places));
+    function getCat(id) {
+      return cats.find(c => c.id === id) || cats[0];
+    }
+
+    function renderFiltersAndSelect() {
+      const fDiv = document.getElementById('filters');
+      fDiv.innerHTML = `<button class="chip ${activeFilter==='todos'?'active':''}" data-cat="todos">Todos</button>` +
+        cats.map(c => `<button class="chip ${activeFilter===c.id?'active':''}" data-cat="${c.id}">${c.icon} ${c.label}</button>`).join('');
+      fDiv.querySelectorAll('.chip').forEach(btn => {
+        btn.onclick = () => { activeFilter = btn.dataset.cat; renderFiltersAndSelect(); renderMarkers(); };
+      });
+
+      const sel = document.getElementById('new-cat');
+      sel.innerHTML = cats.map(c => `<option value="${c.id}">${c.icon} ${c.label}${c.hasSubs?' (con locales)':''}</option>`).join('');
     }
 
     function renderMarkers() {
       markersLayer.clearLayers();
       places.forEach(p => {
         if (activeFilter !== 'todos' && p.cat !== activeFilter) return;
-        const meta = CAT_META[p.cat] || CAT_META.comida;
+        const c = getCat(p.cat);
         const icon = L.divIcon({
           className: '',
-          html: `<div class="gta-pin ${meta.cls}">${meta.icon}</div>`,
-          iconSize: [34, 34],
-          iconAnchor: [17, 17]
+          html: `<div class="gta-pin" style="background:${c.color};">${c.icon}</div>`,
+          iconSize: [32, 32],
+          iconAnchor: [16, 16]
         });
-        const m = L.marker([p.lat, p.lng], { icon }).addTo(markersLayer);
-        m.on('click', () => openDetail(p.id));
+        L.marker([p.lat, p.lng], { icon }).addTo(markersLayer).on('click', () => openDetail(p.id));
       });
+    }
+
+    function saveAll() {
+      localStorage.setItem(K_PLACES, JSON.stringify(places));
+      localStorage.setItem(K_CATS, JSON.stringify(cats));
     }
 
     function closeSheets() {
@@ -434,35 +547,36 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       if (!p) return;
       selectedPlaceId = id;
       closeSheets();
-      const meta = CAT_META[p.cat] || CAT_META.comida;
-      document.getElementById('det-cat').textContent = `${meta.icon} ${meta.label}`;
+      const c = getCat(p.cat);
+      const sheet = document.getElementById('detail-sheet');
+      sheet.style.setProperty('--accent', c.color);
+      const box = document.getElementById('det-icon-box');
+      box.textContent = c.icon;
+      box.style.background = c.color;
       document.getElementById('det-name').textContent = p.name;
-      document.getElementById('det-price').textContent = p.price ? `💰 Precio: ${p.price}` : '';
-      document.getElementById('det-notes').textContent = p.notes || '';
+      document.getElementById('det-notes').textContent = p.notes || 'Sin descripción adicional.';
+      document.getElementById('det-cat').textContent = c.label;
+      document.getElementById('det-price').textContent = p.price || '—';
       document.getElementById('det-go').href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
 
-      // Sub-lugares si es Centro Comercial
       const subsWrap = document.getElementById('det-subs-wrap');
-      const subsDiv = document.getElementById('det-subs');
-      const addSubForm = document.getElementById('add-sub-form');
-      if (p.cat === 'cc') {
+      if (c.hasSubs) {
         subsWrap.style.display = 'block';
-        addSubForm.style.display = editMode ? 'block' : 'none';
         const list = p.subs || [];
-        subsDiv.innerHTML = list.length
-          ? list.map((s, idx) => `
-              <div class="sub-item">
-                <div><strong>${s.name}</strong><small>${s.price || ''}</small></div>
-                ${editMode ? `<button class="close-btn" style="font-size:16px;" onclick="removeSubPlace(${idx})">🗑️</button>` : ''}
-              </div>
-            `).join('')
-          : `<div class="meta">Aún no hay locales guardados. Activa Modo Edición en ⚙️ para agregar.</div>`;
+        document.getElementById('det-subs-count').textContent = list.length;
+        document.getElementById('add-sub-form').style.display = editMode ? 'block' : 'none';
+        document.getElementById('det-subs').innerHTML = list.map((s, idx) => `
+          <div class="sub-item">
+            <div><strong>${s.name}</strong><small>${s.price || ''}</small></div>
+            ${editMode ? `<button class="close-btn" style="font-size:15px;" onclick="removeSubPlace(${idx})">🗑️</button>` : ''}
+          </div>
+        `).join('');
       } else {
         subsWrap.style.display = 'none';
       }
 
       document.getElementById('det-del').style.display = editMode ? 'block' : 'none';
-      document.getElementById('detail-sheet').classList.add('open');
+      sheet.classList.add('open');
     }
 
     function addSubPlace() {
@@ -473,7 +587,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       if (!name) return;
       p.subs = p.subs || [];
       p.subs.push({ name, price });
-      savePlaces();
+      saveAll();
       document.getElementById('sub-name').value = '';
       document.getElementById('sub-price').value = '';
       openDetail(p.id);
@@ -483,19 +597,49 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       const p = places.find(x => x.id === selectedPlaceId);
       if (!p || !p.subs) return;
       p.subs.splice(idx, 1);
-      savePlaces();
+      saveAll();
       openDetail(p.id);
     }
 
     function deleteCurrentPlace() {
-      if (!selectedPlaceId) return;
       places = places.filter(p => p.id !== selectedPlaceId);
-      savePlaces();
+      saveAll();
       renderMarkers();
       closeSheets();
     }
 
-    // Tocar mapa en Modo Edición para agregar pin
+    // Ruta interna en el mapa con OSRM (gratis, sin API key)
+    async function traceRouteToSelected() {
+      const p = places.find(x => x.id === selectedPlaceId);
+      if (!p) return;
+      const start = userLatLng || map.getCenter();
+      const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${p.lng},${p.lat}?overview=full&geometries=geojson`;
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.routes || !data.routes.length) return alert('No se pudo trazar la ruta.');
+        const route = data.routes[0];
+        clearRoute();
+        routeLayer = L.geoJSON(route.geometry, {
+          style: { color: '#2cf6d6', weight: 5, opacity: 0.95 }
+        }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [50, 50] });
+        const km = (route.distance / 1000).toFixed(2);
+        const min = Math.round(route.duration / 60);
+        document.getElementById('route-info').textContent = `${p.name} • ${km} km • ${min} min`;
+        document.getElementById('route-pill').classList.add('show');
+        closeSheets();
+      } catch {
+        alert('Error al calcular la ruta.');
+      }
+    }
+
+    function clearRoute() {
+      if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+      document.getElementById('route-pill').classList.remove('show');
+    }
+
+    // Agregar pin en Modo Edición
     map.on('click', (e) => {
       if (!editMode) { closeSheets(); return; }
       pendingLatLng = e.latlng;
@@ -519,43 +663,53 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         notes: document.getElementById('new-notes').value.trim(),
         subs: []
       });
-      savePlaces();
+      saveAll();
       renderMarkers();
       closeSheets();
     }
 
-    // Filtros
-    document.querySelectorAll('.chip').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-        btn.classList.add('active');
-        activeFilter = btn.dataset.cat;
-        renderMarkers();
-      });
-    });
+    function addCustomCategory() {
+      const label = document.getElementById('cat-name').value.trim();
+      if (!label) return;
+      const icon = document.getElementById('cat-emoji').value.trim() || '📍';
+      const color = document.getElementById('cat-color').value || '#e85d88';
+      const hasSubs = document.getElementById('cat-has-subs').checked;
+      cats.push({ id: 'cat_' + Date.now(), label, icon, color, hasSubs });
+      saveAll();
+      renderFiltersAndSelect();
+      document.getElementById('cat-name').value = '';
+      document.getElementById('cat-emoji').value = '';
+      document.getElementById('cat-has-subs').checked = false;
+      alert(`Categoría "${label}" creada.`);
+    }
 
     // Configuración
-    document.getElementById('btn-settings').addEventListener('click', () => {
+    document.getElementById('btn-settings').onclick = () => {
       closeSheets();
       document.getElementById('settings-sheet').classList.add('open');
-    });
-
+    };
     const toggleEdit = document.getElementById('toggle-edit');
-    toggleEdit.addEventListener('change', () => {
+    toggleEdit.onchange = () => {
       editMode = toggleEdit.checked;
       document.getElementById('btn-settings').classList.toggle('edit-on', editMode);
       document.getElementById('edit-banner').classList.toggle('show', editMode);
-    });
-
+    };
     const toggleFog = document.getElementById('toggle-fog');
     toggleFog.checked = fogEnabled;
-    toggleFog.addEventListener('change', () => {
+    toggleFog.onchange = () => {
       fogEnabled = toggleFog.checked;
-      localStorage.setItem(STORAGE_FOG_ON, JSON.stringify(fogEnabled));
+      localStorage.setItem(K_FOG_ON, JSON.stringify(fogEnabled));
       drawFog();
-    });
+    };
+    const themeSel = document.getElementById('theme-mode');
+    themeSel.value = themeMode;
+    themeSel.onchange = () => {
+      themeMode = themeSel.value;
+      localStorage.setItem(K_THEME, themeMode);
+      applyTheme();
+    };
 
-    // Neblina de exploración (Fog of War en Canvas)
+    // Neblina azul oscura (Fog of War)
     const fogCanvas = document.getElementById('fog-canvas');
     const ctx = fogCanvas.getContext('2d');
 
@@ -568,18 +722,14 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     function drawFog() {
       ctx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
       if (!fogEnabled) return;
-
-      // Capa de neblina azulada semitransparente (tipo mapa sin explorar)
-      ctx.fillStyle = 'rgba(20, 46, 61, 0.82)';
+      ctx.fillStyle = 'rgba(14, 24, 46, 0.90)';
       ctx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
-
-      // Borrar círculos descubiertos
       ctx.globalCompositeOperation = 'destination-out';
       revealed.forEach(pt => {
         const center = map.latLngToContainerPoint([pt.lat, pt.lng]);
         const edge = map.latLngToContainerPoint([pt.lat + (pt.r / 111320), pt.lng]);
-        const radiusPx = Math.max(18, Math.abs(center.y - edge.y));
-        const grad = ctx.createRadialGradient(center.x, center.y, radiusPx * 0.4, center.x, center.y, radiusPx);
+        const radiusPx = Math.max(22, Math.abs(center.y - edge.y));
+        const grad = ctx.createRadialGradient(center.x, center.y, radiusPx * 0.42, center.x, center.y, radiusPx);
         grad.addColorStop(0, 'rgba(0,0,0,1)');
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = grad;
@@ -591,40 +741,37 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     }
 
     function revealArea(lat, lng, r = 450) {
-      const tooClose = revealed.some(pt => map.distance([lat, lng], [pt.lat, pt.lng]) < r * 0.35);
-      if (!tooClose) {
+      if (!revealed.some(pt => map.distance([lat, lng], [pt.lat, pt.lng]) < r * 0.35)) {
         revealed.push({ lat, lng, r });
-        localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+        localStorage.setItem(K_FOG, JSON.stringify(revealed));
       }
       drawFog();
     }
 
     function resetFog() {
-      if (!confirm('¿Reiniciar toda la neblina descubierta?')) return;
+      if (!confirm('¿Reiniciar toda la neblina?')) return;
       revealed = [];
-      localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+      localStorage.setItem(K_FOG, JSON.stringify(revealed));
       drawFog();
     }
 
-    // GPS en tiempo real
-    document.getElementById('btn-gps').addEventListener('click', () => {
+    function updateUserDot(lat, lng) {
+      userLatLng = { lat, lng };
+      if (userMarker) userMarker.setLatLng([lat, lng]);
+      else userMarker = L.circleMarker([lat, lng], {
+        radius: 8, color: '#fff', weight: 2, fillColor: '#2cf6d6', fillOpacity: 1
+      }).addTo(map);
+    }
+
+    document.getElementById('btn-gps').onclick = () => {
       if (!navigator.geolocation) return alert('Tu navegador no soporta GPS.');
       navigator.geolocation.getCurrentPosition(pos => {
         const { latitude, longitude } = pos.coords;
         map.setView([latitude, longitude], 15);
         updateUserDot(latitude, longitude);
         revealArea(latitude, longitude, 500);
-      }, () => alert('Activa el permiso de ubicación en tu navegador.'));
-    });
-
-    function updateUserDot(lat, lng) {
-      if (userMarker) userMarker.setLatLng([lat, lng]);
-      else {
-        userMarker = L.circleMarker([lat, lng], {
-          radius: 8, color: '#fff', weight: 2, fillColor: '#55c4e6', fillOpacity: 1
-        }).addTo(map);
-      }
-    }
+      }, () => alert('Activa el permiso de ubicación.'));
+    };
 
     if (navigator.geolocation) {
       navigator.geolocation.watchPosition(pos => {
@@ -634,15 +781,13 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       }, () => {}, { enableHighAccuracy: true });
     }
 
-    // Exportar / Importar respaldo JSON
     function exportData() {
-      const blob = new Blob([JSON.stringify({ places, revealed }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ cats, places, revealed }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'respaldo_vice_bogota.json';
+      a.download = 'respaldo_vice_bogota_v2.json';
       a.click();
     }
-
     function importData(ev) {
       const file = ev.target.files[0];
       if (!file) return;
@@ -650,16 +795,16 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       reader.onload = () => {
         try {
           const data = JSON.parse(reader.result);
+          if (Array.isArray(data.cats)) cats = data.cats;
           if (Array.isArray(data.places)) places = data.places;
           if (Array.isArray(data.revealed)) revealed = data.revealed;
-          savePlaces();
-          localStorage.setItem(STORAGE_FOG, JSON.stringify(revealed));
+          saveAll();
+          localStorage.setItem(K_FOG, JSON.stringify(revealed));
+          renderFiltersAndSelect();
           renderMarkers();
           drawFog();
-          alert('Respaldo cargado con éxito.');
-        } catch {
-          alert('El archivo JSON no es válido.');
-        }
+          alert('Respaldo cargado.');
+        } catch { alert('Archivo inválido.'); }
       };
       reader.readAsText(file);
     }
@@ -667,6 +812,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     map.on('move zoom moveend zoomend', drawFog);
     window.addEventListener('resize', resizeFog);
 
+    renderFiltersAndSelect();
     renderMarkers();
     resizeFog();
   </script>
